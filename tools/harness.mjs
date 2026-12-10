@@ -5,6 +5,7 @@ const SCRATCH = "C:/Users/Daniil/AppData/Local/hermes/cache/scratch";
 class Color { constructor(hex) { this.hex = hex; } }
 const Font = {
   systemFont: (s) => ({ s, w: "regular" }),
+  mediumSystemFont: (s) => ({ s, w: "medium" }),
   semiboldSystemFont: (s) => ({ s, w: "semibold" }),
   boldSystemFont: (s) => ({ s, w: "bold" }),
   mediumMonospacedSystemFont: (s) => ({ s, w: "mono" }),
@@ -43,7 +44,7 @@ globalThis.Request = class {
     return JSON.parse(fs.readFileSync(SCRATCH + "/schedule.json", "utf8"));
   }
 };
-globalThis.config = { runsInWidget: true };
+globalThis.config = { runsInWidget: true, widgetFamily: process.env.FAMILY || "medium" };
 globalThis.Script = { setWidget: (w) => { globalThis.__widget = w; }, complete: () => {} };
 globalThis.__now = process.env.NOW || "";
 if (process.env.NOW) {
