@@ -1,3 +1,6 @@
+// Variables used by Scriptable.
+// These must be at the very top of the file. Do not edit.
+// icon-color: orange; icon-glyph: camera;
 // Разбор задачи по фото — Scriptable + OpenCode Go API.
 // Фото → модель читает условие и твой код → разбор без готового ответа.
 // Ключ хранится в Keychain, в коде его нет.
@@ -8,7 +11,7 @@ const ENDPOINT = "https://opencode.ai/zen/go/v1/chat/completions";
 // (весь лимит токенов съедал reasoning), поэтому они в конце как резерв.
 const MODELS = ["glm-5.3-flash", "qwen3.8-flash", "subq-savant-1.4-free"];
 const MAX_TOKENS = 900;
-const MAX_SIDE = 1400; // длинная сторона фото перед отправкой
+const MAX_SIDE = 1100; // длинная сторона фото перед отправкой (текст методички читается, токенов меньше)
 
 const PROMPT = `Ты репетитор по программированию. Студент 2 курса прислал фото задания и своего решения.
 Правила: 1) найди, в каком месте решение расходится с заданием и почему возникает ошибка — укажи конкретную строку; 2) назови тему, которую надо повторить (одна тема, без списков); 3) не давай исправленный код целиком и не пиши готовый ответ — вместо этого задай один наводящий вопрос, ответ на который сам приведёт студента к правке; 4) если в задании есть условие, которое студент не учёл, спроси про него отдельно. Отвечай коротко, по-русски, без похвалы.`;
@@ -175,6 +178,43 @@ ${body}
 }
 
 // ---------- запуск ----------
+// ---------- режим виджета ----------
+// В виджете Scriptable нельзя открыть камеру, окно или WebView. Поэтому виджет
+// рисует плитку-кнопку, а тап по ней открывает скрипт в приложении (там уже камера).
+function widgetTile() {
+  const w = new ListWidget();
+  w.backgroundColor = new Color("#1b1917");
+  w.url = "scriptable:///run?scriptName=razbor";
+  w.setPadding(14, 14, 14, 14);
+  w.refreshAfterDate = new Date(Date.now() + 1000 * 60 * 60 * 12);
+
+  const head = w.addText("разбор");
+  head.font = Font.mediumSystemFont(12);
+  head.textColor = new Color("#d97757");
+
+  w.addSpacer(4);
+  const icon = w.addText("СФОТОГРАФИРУЙ  ЗАДАЧУ");
+  icon.font = Font.semiboldSystemFont(13);
+  icon.textColor = new Color("#f2ece1");
+  icon.lineLimit = 2;
+  icon.minimumScaleFactor = 0.8;
+
+  w.addSpacer();
+  const hint = w.addText("условие + твой код");
+  hint.font = Font.systemFont(10);
+  hint.textColor = new Color("#6d655b");
+  return w;
+}
+
+if (config.runsInWidget) {
+  Script.setWidget(widgetTile());
+  Script.complete();
+} else {
+  await main();
+}
+
+// в Scriptable верхнеуровневый await нельзя держать внутри блока — выносим в функцию
+async function main() {
 let key = await getKey(false);
 if (!key) { Script.complete(); } else {
   let image = null;
@@ -214,3 +254,4 @@ if (!key) { Script.complete(); } else {
   }
 }
 Script.complete();
+}
