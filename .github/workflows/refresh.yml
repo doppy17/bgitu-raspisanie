@@ -1,0 +1,33 @@
+name: refresh
+
+on:
+  schedule:
+    - cron: "0 3 * * *"   # 06:00 МСК
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python build_feed.py
+      - name: commit
+        run: |
+          git config user.name  "bgitu-bot"
+          git config user.email "bgitu-bot@users.noreply.github.com"
+          git add docs/schedule.json docs/schedule.ics
+          if git diff --cached --quiet; then
+            echo "без изменений"
+          else
+            git commit -m "refresh $(date -u +'%Y-%m-%d %H:%M UTC')"
+            git push
+          fi
