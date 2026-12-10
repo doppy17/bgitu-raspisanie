@@ -69,6 +69,27 @@ uv venv --python 3.13 .venv && uv pip install --python .venv/Scripts/python.exe 
 
 `icalendar` для проверки: `.venv/Scripts/python.exe -c "from icalendar import Calendar; print(len(Calendar.from_ical(open('docs/schedule.ics','rb').read()).walk('VEVENT')))"`
 
+## Разбор задачи по фото (Scriptable + OpenCode Go)
+
+Не шорткат и не Action Button: скрипт `docs/razbor.js` сам открывает камеру, отправляет фото
+в модель через твой ключ OpenCode Go и показывает разбор — где ошибка, какую тему повторить,
+наводящий вопрос. Готового решения не даёт (промпт: [`docs/prompt-razbor.txt`](docs/prompt-razbor.txt)).
+
+Установка: Scriptable → `+` → вставить [`bootstrap-razbor.js`](https://raw.githubusercontent.com/doppy17/bgitu-raspisanie/main/bootstrap-razbor.js) → ▶ → открой `razbor.js` и запусти,
+ключ спросит один раз и положит в Keychain. Иконка на домашний экран: `⋯` → «Добавить на экран Домой».
+
+Что зашито: эндпоинт `https://opencode.ai/zen/go/v1/chat/completions`, модель `glm-5.3-flash`
+(в квоте Go), обязательный заголовок `x-opencode-session` (без него Go отвечает 400 MissingSessionID),
+фото ужимается до 1400 px по длинной стороне (у `Image` в Scriptable нет `resize` — через `DrawContext`).
+
+Проверка без телефона (тот же запрос из Node):
+
+```bash
+OCKEY=$(grep '^OPENCODE_GO_API_KEY=' ~/.hermes/.env | cut -d= -f2-) node tools/api-test.mjs task.jpg
+```
+
+Реальный прогон: HTTP 200, 5.9 с, 1211 токенов, `billing_source: go`, ответ по делу.
+
 ## Ограничения, о которых честно
 
 - Расписание сессии (экзамены) в файле занятий **не лежит** — оно публикуется отдельными PDF
