@@ -3,7 +3,10 @@
 // Ключ хранится в Keychain, в коде его нет.
 
 const ENDPOINT = "https://opencode.ai/zen/go/v1/chat/completions";
-const MODEL = "glm-5.3-flash"; // быстрый и экономный в квоте Go; альтернативы: kimi-k3, claude-haiku-5-5
+// Порядок моделей: первая рабочая из списка. glm-5.3-flash на замерах читал даже наклонное
+// фото с мелким шрифтом за ~5 с; дешёвые/бесплатные модели уходили в пустой ответ
+// (весь лимит токенов съедал reasoning), поэтому они в конце как резерв.
+const MODELS = ["glm-5.3-flash", "qwen3.8-flash", "subq-savant-1.4-free"];
 const MAX_TOKENS = 900;
 const MAX_SIDE = 1400; // длинная сторона фото перед отправкой
 
@@ -77,7 +80,7 @@ async function pickImage() {
 }
 
 // ---------- запрос ----------
-async function analyze(image, key) {
+async function analyze(image, key, model) {
   const b64 = toJpeg(image).toBase64String();
   const req = new Request(ENDPOINT);
   req.method = "POST";
@@ -89,7 +92,7 @@ async function analyze(image, key) {
     "User-Agent": "bgitu-study/1.0",
   };
   req.body = JSON.stringify({
-    model: MODEL,
+    model: model || MODELS[0],
     max_tokens: MAX_TOKENS,
     messages: [{
       role: "user",
@@ -115,11 +118,25 @@ async function analyze(image, key) {
   const ch = (js.choices || [])[0] || {};
   const text = ((ch.message || {}).content || "").trim();
   if (!text) {
-    throw new Error(ch.finish_reason === "length"
-      ? "модель не уложилась в лимит токенов — увеличь MAX_TOKENS"
-      : "пустой ответ модели");
+    const e = new Error(ch.finish_reason === "length" ? "токены ушли в reasoning" : "пустой ответ");
+    e.empty = true;
+    throw e;
   }
-  return { text, usage: js.usage || {} };
+  return { text, usage: js.usage || {}, model: model || MODELS[0] };
+}
+
+// перебираем модели по порядку: пустой ответ / 5xx не должны ломать разбор
+async function analyzeAny(image, key) {
+  let lastErr = null;
+  for (const m of MODELS) {
+    try {
+      return await analyze(image, key, m);
+    } catch (e) {
+      lastErr = e;
+      if (!e.empty && !/^HTTP 5/.test(String(e.message))) throw e;
+    }
+  }
+  throw lastErr || new Error("все модели отказали");
 }
 
 // ---------- экран ----------
@@ -131,7 +148,7 @@ function inlineMd(s) {
     .replace(/^\s*[-•]\s+/gm, "· ");
 }
 
-function html(text, usage) {
+function html(text, usage, model) {
   const body = text.split(/\n{2,}/).map((p) => {
     const t = inlineMd(p.trim());
     if (!t) return "";
@@ -154,7 +171,7 @@ function html(text, usage) {
 </style>
 <h1>разбор</h1>
 ${body}
-<footer>${MODEL} · ${tokens} токенов · Go</footer>`;
+<footer>${model || MODELS[0]} · ${tokens} токенов · Go</footer>`;
 }
 
 // ---------- запуск ----------
@@ -173,12 +190,12 @@ if (!key) { Script.complete(); } else {
   if (image) {
     let result = null;
     try {
-      result = await analyze(image, key);
+      result = await analyzeAny(image, key);
     } catch (e) {
       if (String(e.message).indexOf("HTTP 401") === 0) {
         Keychain.remove("ocgo_key");
         const nk = await getKey(true);
-        if (nk) { try { result = await analyze(image, nk); } catch (e2) { result = null; var err2 = e2; } }
+        if (nk) { try { result = await analyzeAny(image, nk); } catch (e2) { result = null; var err2 = e2; } }
       }
       if (!result) {
         const a = new Alert();
@@ -190,7 +207,7 @@ if (!key) { Script.complete(); } else {
     }
     if (result) {
       const wv = new WebView();
-      await wv.loadHTML(html(result.text, result.usage));
+      await wv.loadHTML(html(result.text, result.usage, result.model));
       await wv.present(true);
       Pasteboard.copy(result.text);
     }
