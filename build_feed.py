@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import email.utils
 import hashlib
 import json
 import os
@@ -77,7 +78,7 @@ def parity(date: dt.date) -> str:
     return "odd" if week % 2 == 0 else "even"
 
 
-def download(url: str, dest: pathlib.Path) -> pathlib.Path:
+def download(url: str, dest: pathlib.Path) -> tuple[pathlib.Path, dt.datetime]:
     # Кириллица в пути обязана быть percent-encoded, иначе Apache отдаёт 403.
     safe = re.sub(r"[^\x00-\x7f]", lambda m: urllib.parse.quote(m.group(0)), url)
     r = requests.get(
@@ -89,7 +90,14 @@ def download(url: str, dest: pathlib.Path) -> pathlib.Path:
     if len(r.content) < 5000:
         raise SystemExit(f"Файл подозрительно маленький: {len(r.content)} байт")
     dest.write_bytes(r.content)
-    return dest
+    lm = r.headers.get("Last-Modified")
+    stamp = dt.datetime.now(dt.timezone.utc)
+    if lm:
+        try:
+            stamp = email.utils.parsedate_to_datetime(lm).astimezone(dt.timezone.utc)
+        except Exception:  # noqa: BLE001 - кривой заголовок не повод падать
+            pass
+    return dest, stamp
 
 
 def ics_escape(text: str) -> str:
@@ -113,7 +121,7 @@ def ics_fold(line: str) -> str:
     return "\r\n ".join(out)
 
 
-def build_ics(lessons, bells, group, label, start, end) -> str:
+def build_ics(lessons, bells, group, label, start, end, source_stamp) -> str:
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -132,7 +140,7 @@ def build_ics(lessons, bells, group, label, start, end) -> str:
         "END:STANDARD",
         "END:VTIMEZONE",
     ]
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = source_stamp.strftime("%Y%m%dT%H%M%SZ")
     day = start
     while day <= end:
         if day.weekday() < 6:
@@ -191,7 +199,7 @@ def build_ics(lessons, bells, group, label, start, end) -> str:
 def main() -> int:
     url, label, semester, year = discover()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    local = download(url, OUT_DIR / "source.xls")
+    local, src_stamp = download(url, OUT_DIR / "source.xls")
     lessons, bells = parse_schedule(str(local))
 
     own = [les for les in lessons if les["group"].strip().upper() == GROUP.strip().upper()]
@@ -243,7 +251,7 @@ def main() -> int:
 
     start, end = SEMESTER_RANGE.get((year, semester), (dt.date(2026, 9, 1), dt.date(2026, 12, 31)))
     with open(OUT_DIR / "schedule.ics", "w", encoding="utf-8", newline="") as fh:
-        fh.write(build_ics(own, bells, GROUP, label, start, end))
+        fh.write(build_ics(own, bells, GROUP, label, start, end, src_stamp))
 
     total = sum(len(v) for v in days.values())
     print(f"OK {GROUP} · {label} · {total} занятий в неделю-шаблоне · мир {parity(today)} неделя")

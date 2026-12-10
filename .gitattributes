@@ -1,0 +1,3 @@
+*.ics -text
+*.json text
+*.py text
